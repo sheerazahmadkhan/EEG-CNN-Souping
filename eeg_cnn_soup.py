@@ -13,9 +13,7 @@ from sklearn.model_selection import StratifiedShuffleSplit
 from sklearn.metrics import confusion_matrix, precision_score, recall_score, f1_score
 import matplotlib.pyplot as plt
 
-# -------------------------
-# Config (paper settings)
-# -------------------------
+
 IMAGE_SIZES = [112, 168, 224, 280, 336, 392, 448]  # paper: 7 sizes
 FINAL_EVAL_SIZE = 224  # paper says scalogram resolution 224x224 performs best
 EPOCHS = 15
@@ -33,20 +31,18 @@ OUTPUT_DIR = "checkpoints_soup"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # -------------------------
-# Dataset (CSV with filename, label) -- label in {-1,0,1}? paper labels -1,0,+1; your csv previously shifted +1
 # We'll map labels to {0,1,2}
 # -------------------------
 class CSVImageDataset(Dataset):
     def __init__(self, csv_file, root_dir, transform=None):
         df = pd.read_csv(csv_file)
-        # assume df columns: filename, label (if not, adapt)
         if df.shape[1] >= 2:
             self.fnames = df.iloc[:, 0].astype(str).tolist()
             raw_labels = df.iloc[:, 1].tolist()
         else:
             raise ValueError("CSV must have at least 2 columns: filename, label")
         # map labels to 0/1/2
-        self.labels = [int(l) + 1 if int(l) in [-1,0,1] else int(l) for l in raw_labels]  # matches your previous +1 shift
+        self.labels = [int(l) + 1 if int(l) in [-1,0,1] else int(l) for l in raw_labels]  
         self.root = root_dir
         self.transform = transform
 
@@ -60,10 +56,8 @@ class CSVImageDataset(Dataset):
             img = self.transform(img)
         return img, self.labels[idx]
 
-# -------------------------
-# EEG-CNN model matching Table 2 (lightweight)
-# We implement 6 conv blocks with channels: 16,32,64,128,256,512, then adaptive pool -> FCs
-# -------------------------
+
+
 class EEG_CNN(nn.Module):
     def __init__(self, in_channels=3, num_classes=NUM_CLASSES, dropout_p=DROPOUT_P):
         super().__init__()
@@ -79,7 +73,7 @@ class EEG_CNN(nn.Module):
             ]
             prev = out
         self.features = nn.Sequential(*layers)
-        self.adaptive_pool = nn.AdaptiveAvgPool2d((1,1))  # to get (512,1,1) as in Table 2 final conv
+        self.adaptive_pool = nn.AdaptiveAvgPool2d((1,1))  
         self.dropout = nn.Dropout(dropout_p)
         self.fc1 = nn.Linear(512, 512)
         self.relu = nn.ReLU(inplace=True)
@@ -95,9 +89,9 @@ class EEG_CNN(nn.Module):
         x = self.fc2(x)
         return x
 
-# -------------------------
-# Utility: train / validate loops
-# -------------------------
+# -----------------------------------
+# train / validate loops
+# ------------------------------------
 def train_one_epoch(model, loader, criterion, optimizer):
     model.train()
     running_loss = 0.0
@@ -108,7 +102,6 @@ def train_one_epoch(model, loader, criterion, optimizer):
         optimizer.zero_grad()
         outputs = model(imgs)
         loss = criterion(outputs, labels)
-        # L2 included via optimizer weight_decay; don't add manually
         loss.backward()
         optimizer.step()
         running_loss += loss.item() * imgs.size(0)
@@ -147,7 +140,7 @@ def evaluate(model, loader, criterion):
 # Main training across image sizes
 # -------------------------
 def run_training_for_size(img_size, dataset, seed=42):
-    # transforms as paper: augmentation + normalization
+    
     train_transform = transforms.Compose([
         transforms.Resize((img_size, img_size)),
         transforms.RandomHorizontalFlip(),
@@ -227,7 +220,7 @@ def build_uniform_soup(checkpoint_paths):
     # create averaged state dict
     avg_state = {}
     for k in state_dicts[0].keys():
-        # skip optimizer keys (none present) and buffers that may be ints etc - but averaging tensors only
+        
         vals = [sd[k].float() for sd in state_dicts]  # cast to float for safety
         stacked = torch.stack(vals, dim=0)
         avg = torch.mean(stacked, dim=0)
@@ -238,15 +231,15 @@ def build_uniform_soup(checkpoint_paths):
     print("Saved uniform soup at:", avg_path)
     return avg_path
 
-# -------------------------
-# Grad-CAM helper (simple)
-# -------------------------
+# ------------------------------------------
+# Grad-CAM 
+# ------------------------------------------
 def grad_cam(model, image_tensor, target_class=None, target_layer=None):
     # simple Grad-CAM using gradients hooking on last conv (the last layer of self.features)
     model.eval()
     if target_layer is None:
         # choose last conv layer
-        target_layer = model.features[-3]  # because pattern: Conv,BN,ReLU,MaxPool -> last conv likely at -4; adjust if necessary
+        target_layer = model.features[-3]  
     activations = {}
     grads = {}
     def forward_hook(module, input, output):
@@ -280,11 +273,11 @@ def grad_cam(model, image_tensor, target_class=None, target_layer=None):
     handle_b.remove()
     return cam, target_class
 
-# -------------------------
-# Orchestrate: train all sizes, build soup, evaluate
-# -------------------------
+# --------------------------------------
+# train all sizes, build soup, evaluate
+# ---------------------------------------
 if __name__ == "__main__":
-    # sanity check CSV exist
+    # check CSV exist
     assert os.path.exists(csv_file), f"CSV file not found: {csv_file}"
     # Train all models for each size and save best checkpoints
     saved_paths = []
